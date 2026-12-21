@@ -1,0 +1,26 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Verify signed document</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:560px;margin:3rem auto;padding:0 1rem;color:#1a1a1a}h1{font-size:1.3rem}.box{border:1px solid #ccc;border-radius:10px;padding:1rem;margin:1rem 0}.ok{border-color:#1a7f37;background:#eefaf1}.bad{border-color:#b42318;background:#fdf0ee}code{font-size:.8rem;word-break:break-all}input[type=file]{margin:.5rem 0}small{color:#555}</style></head><body>
+<h1>Verify a signed document</h1>
+<div id="rec" class="box">Loading record…</div>
+<div class="box"><b>Check your copy of the file</b><br><small>The file is hashed in your browser and never uploaded.</small><br><input id="f" type="file" accept="application/pdf"><div id="res"></div></div>
+<small>The QR on a document only points here. What proves authenticity is that the file's SHA-256 matches a record signed with the key below.<br>Public key: <code id="pk"></code></small>
+<script>
+const PUB="d63dd8463547df59dd89a55ab441c602197de48629c32a6a17a8a20c98533194";document.getElementById('pk').textContent=PUB;
+const hex=s=>Uint8Array.from(s.match(/../g).map(h=>parseInt(h,16)));
+const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const msg=r=>new TextEncoder().encode(`sigstamp-v1\n${r.id}\n${r.sha256}\n${r.signed_at}\n${r.signer}`);
+async function sigOk(r){try{const k=await crypto.subtle.importKey('raw',hex(PUB),{name:'Ed25519'},false,['verify']);return await crypto.subtle.verify('Ed25519',k,b64(r.sig),msg(r))}catch(e){return null}}
+const show=(el,cls,t)=>{el.className='box '+cls;el.textContent=t};
+const J=async u=>{try{const r=await fetch(u,{cache:'no-store'});return r.ok?await r.json():null}catch(e){return null}};
+const byHash=async h=>{if(!/^[0-9a-f]{64}$/.test(h))return null;const r=await J(`r/${h}.json`);return r&&r.sha256===h?r:null};
+const byId=async id=>{if(!/^[0-9a-f]{12}$/.test(id))return null;const i=await J(`i/${id}.json`);if(!i)return null;const r=await byHash(i.sha256);return r&&r.id===id?r:null};
+(async()=>{const el=document.getElementById('rec');const id=new URLSearchParams(location.search).get('id');
+if(!id){el.textContent='Open this page from a document QR, or check a file below.';return}
+const r=await byId(id);if(!r)return show(el,'bad','No record for ID '+id+'.');const ok=await sigOk(r);
+if(ok===null)return show(el,'bad','This browser cannot verify Ed25519; use a current Chrome, Firefox or Safari.');
+show(el,ok?'ok':'bad',ok?`Record found: signed by ${r.signer} on ${r.signed_at} (ID ${r.id}). Now check your file below to confirm it is the same document.`:'Record signature INVALID.')})();
+document.getElementById('f').onchange=async e=>{const res=document.getElementById('res'),f=e.target.files[0];if(!f)return;
+const h=[...new Uint8Array(await crypto.subtle.digest('SHA-256',await f.arrayBuffer()))].map(b=>b.toString(16).padStart(2,'0')).join('');
+const r=await byHash(h);if(!r)return show(res,'bad','NOT VERIFIED: no signed record matches this file (modified or never signed).');
+const ok=await sigOk(r);show(res,ok?'ok':'bad',ok?`VERIFIED: ${r.signer} signed this exact file on ${r.signed_at} (ID ${r.id}).`:(ok===null?'Browser cannot verify Ed25519.':'Record signature INVALID.'))};
+</script></body></html>
